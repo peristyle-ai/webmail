@@ -8,6 +8,7 @@
     <form id="forwardForm" method="POST" action="{{ url_for('emails.compose') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         {% if to %}<input type="hidden" name="to" value="{{ to }}">{% endif %}
+        {% if cc is defined and cc %}<input type="hidden" name="cc" value="{{ cc }}">{% endif %}
         <input type="hidden" name="subject" value="{{ subject }}">
         <input type="hidden" name="body" value="{{ body }}">
         {% if forward_email_id %}<input type="hidden" name="forward_email_id" value="{{ forward_email_id }}">{% endif %}
