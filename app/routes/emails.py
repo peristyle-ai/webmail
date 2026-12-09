@@ -1,6 +1,8 @@
-from flask import Blueprint, render_template, request, redirect, url_for, session, flash, jsonify
+from flask import (Blueprint, render_template, request, redirect, url_for, session,
+                   flash, jsonify, send_file)
 from app.api_client import MailServerAPI, AuthenticationError, APIError, require_auth
 import bleach
+import io
 import logging
 import re
 import base64
@@ -523,6 +525,85 @@ def thread_detail(thread_id):
     except APIError as e:
         flash(str(e), 'error')
         return redirect(url_for('emails.inbox'))
+
+@emails_bp.route('/threads/<thread_id>/print.pdf')
+@require_auth
+def print_thread(thread_id):
+    """Download the whole thread as a PDF.
+
+    The thread view draws every message body in a sandboxed iframe, so a
+    printable document has to be rebuilt from the same API payload. The
+    response carries a Content-Disposition, so the browser downloads the
+    file and shows its download popup; `?inline=1` opens it in the PDF
+    viewer instead.
+    """
+    # Imported here, not at module scope: reportlab is an optional extra
+    # and a missing wheel must not stop the client from starting.
+    from app import thread_pdf
+
+    try:
+        thread = api.get_thread_messages(session['token'], thread_id)
+        messages = thread.get('messages', []) if thread else []
+        subject = thread.get('subject') if thread else None
+
+        attachments = {}
+        inline_images = []
+        for msg in messages:
+            try:
+                rows = api.get_attachments(session['token'], msg['id'])
+            except (APIError, AuthenticationError):
+                rows = []
+            if not isinstance(rows, list) or not rows:
+                continue
+            attachments[msg['id']] = rows
+            for row in rows:
+                if not thread_pdf.embeddable_image(row):
+                    continue
+                try:
+                    fetched = api.download_attachment(session['token'], row.get('id'))
+                except (APIError, AuthenticationError):
+                    continue
+                payload = fetched.get('content') if isinstance(fetched, dict) else None
+                if payload:
+                    inline_images.append({
+                        'email_id': msg.get('id'),
+                        'filename': row.get('file_name'),
+                        'data': payload,
+                    })
+
+        tz_name = session.get('user', {}).get('timezone') or 'Australia/Brisbane'
+        pdf = thread_pdf.build_thread_pdf(
+            messages,
+            subject=subject,
+            thread_id=thread_id,
+            account=session.get('user', {}).get('email'),
+            generated_at=thread_pdf.local_timestamp(tz_name),
+            attachments=attachments,
+            inline_images=inline_images,
+            tz_name=tz_name,
+        )
+
+        filename = thread_pdf.pdf_filename(subject)
+        as_attachment = request.args.get('inline', '0') != '1'
+        return send_file(
+            io.BytesIO(pdf.data),
+            mimetype='application/pdf',
+            as_attachment=as_attachment,
+            download_name=filename,
+            max_age=0,
+        )
+    except AuthenticationError:
+        session.clear()
+        flash('Session expired. Please log in again.', 'warning')
+        return redirect(url_for('auth.login'))
+    except APIError as e:
+        flash(str(e), 'error')
+        return redirect(url_for('emails.thread_detail', thread_id=thread_id))
+    except Exception as e:
+        logger.exception('Could not build the thread PDF: %s', e)
+        flash('Could not build the PDF for this thread.', 'error')
+        return redirect(url_for('emails.thread_detail', thread_id=thread_id))
+
 
 @emails_bp.route('/threads/<thread_id>/read-auto', methods=['POST'])
 @require_auth

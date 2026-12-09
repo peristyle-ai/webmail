@@ -11,6 +11,12 @@
             <i class="fas fa-arrow-left mr-1"></i>Back to Inbox
         </a>
         <div class="flex-1"></div>
+        <a href="{{ url_for('emails.print_thread', thread_id=thread_id) }}"
+           id="print-thread-btn"
+           class="px-3 py-1.5 bg-dark-hover rounded-lg hover:bg-dark-border text-sm text-dark-text flex-shrink-0"
+           title="Download this whole thread as a PDF">
+            <i class="fas fa-file-pdf mr-1"></i><span class="hidden sm:inline">Print thread</span>
+        </a>
         <button id="mark-thread-read-btn"
                 class="px-3 py-1.5 bg-dark-hover rounded-lg hover:bg-dark-border text-sm text-dark-text flex-shrink-0">
             <i class="fas fa-envelope-open mr-1"></i><span class="hidden sm:inline">Mark all read</span>
