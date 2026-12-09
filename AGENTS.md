@@ -241,6 +241,11 @@ shows every message in the thread in chronological order, with per-message
 sandboxed iframes, "New" badges for unread messages, and a "Mark all read"
 button that calls `/api/threads/<uuid>/read`.
 
+`GET /threads/<uuid>/print.pdf` returns the whole thread as a PDF (built by
+`app/thread_pdf.py` from the same API payload, so every message in the
+thread is in the document). It is sent with a `Content-Disposition`, so the
+browser downloads it; `?inline=1` opens it in the PDF viewer instead.
+
 Server-side threading logic lives in `py_pg_email/app/utils/emails.py`
 (`compute_thread_id`, `extract_threading_headers`, `normalize_subject`).
 See `~/git/py_pg_email/coding_agent/plan_threading.md` for the threading
@@ -250,6 +255,7 @@ algorithm details (References chain → In-Reply-To walk → subject fallback).
 ```
 flask>=2.0.0 requests>=2.28.0 psycopg2-binary>=2.9.0 python-dotenv>=0.19.0
 flask-wtf>=1.0.0 wtforms>=3.0.0 flask-login>=0.6.0 email-validator>=1.3.0 bleach>=6.0.0
+reportlab>=4.0.0
 pytest>=7.0.0 pytest-flask>=1.2.0 pytest-cov>=4.0.0 flake8>=6.0.0 black>=23.0.0 mypy>=1.0.0
 ```
 
