@@ -31,11 +31,17 @@
         <!-- Clickable area wrapping sender + subject + date -->
         <a href="{{ url_for('emails.thread_detail', thread_id=thread.thread_id) }}"
            class="flex-1 min-w-0 flex items-center gap-2 sm:gap-3">
-            <!-- Sender(s) -->
+            <!-- Correspondent: who this is TO in an outgoing folder,
+                 who it is FROM everywhere else. -->
             <div class="hidden sm:block w-44 lg:w-52 flex-shrink-0 truncate
                         {% if unread %}font-bold text-dark-text{% else %}text-dark-text{% endif %}">
                 {% set ls = thread.last_sender or {} %}
-                {{ (ls.email if ls.email else (thread.participants[0].email if thread.participants else 'Unknown')) }}
+                {% set rcpts = thread.last_recipients or [] %}
+                {% if show_recipients and rcpts %}
+                    {{ rcpts[0].email }}{% if rcpts|length > 1 %} +{{ rcpts|length - 1 }}{% endif %}
+                {% else %}
+                    {{ (ls.email if ls.email else (thread.participants[0].email if thread.participants else 'Unknown')) }}
+                {% endif %}
                 {% if thread.message_count|int > 1 %}
                 <span class="ml-1 inline-flex items-center justify-center px-1.5 min-w-[1.25rem] h-5
                              text-[10px] font-bold rounded-full
