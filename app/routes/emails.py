@@ -15,6 +15,11 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_MAX_FILE_SIZE = 10 * 1024 * 1024
 
+# Folders whose messages the account SENT. In these the correspondent
+# column shows the destination rather than the sender, who is always
+# the account itself.
+OUTGOING_FOLDERS = ('Sent', 'Drafts')
+
 # Fallback list, used only when the mail server cannot be reached. Keep this
 # in sync with ALLOWED_EXTENSIONS in the mail server's
 # app/utils/attachment_policy.py.
@@ -243,27 +248,55 @@ def extract_sender_from_headers(headers):
     return None
 
 def extract_recipient_from_headers(headers):
-    """Extract recipient email from email headers"""
+    """Extract the first To: address from email headers.
+
+    The header NAME is matched exactly. A loose 'To:' pattern also
+    matches the tail of 'In-Reply-To:', 'Reply-To:' and
+    'Delivered-To:', and a reply carries a Message-ID there -- which
+    is not an address at all. It was shown to the user as the
+    recipient of a mail that had been sent to somebody else.
+    """
     if not headers:
         return None
-    
+
     headers_normalized = headers.replace('\r\n', '\n').replace('\r', '\n')
-    
+
+    # Collect the first 'To:' header, joining folded continuation lines.
+    to_value = None
+    current = None
+    for line in headers_normalized.split('\n'):
+        if not line.strip():
+            continue
+        if line[:1] in (' ', '\t'):
+            if current == 'to' and to_value is not None:
+                to_value += ' ' + line.strip()
+            continue
+        name, sep, value = line.partition(':')
+        if not sep:
+            current = None
+            continue
+        current = name.strip().lower()
+        if current == 'to' and to_value is None:
+            to_value = value.strip()
+
+    if not to_value:
+        return None
+
     # Pattern 1: To: "Name" <email>
-    to_match = re.search(r'To:\s*"([^"]+)"\s*<([^>]+)>', headers_normalized)
+    to_match = re.search(r'"([^"]+)"\s*<([^>]+)>', to_value)
     if to_match:
         return {'email': to_match.group(2).strip(), 'name': to_match.group(1).strip()}
-    
+
     # Pattern 2: To: Name <email> (no quotes)
-    to_match = re.search(r'To:\s*([^<\n]+?)\s*<([^>]+)>', headers_normalized)
+    to_match = re.search(r'([^<,\n]+?)\s*<([^>]+)>', to_value)
     if to_match:
-        return {'email': to_match.group(2).strip(), 'name': to_match.group(1).strip()}
-    
+        return {'email': to_match.group(2).strip(), 'name': to_match.group(1).strip() or None}
+
     # Pattern 3: To: <email> or To: email (no name)
-    to_match = re.search(r'To:\s*<?([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})>?', headers_normalized, re.IGNORECASE)
+    to_match = re.search(r'<?([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})>?', to_value, re.IGNORECASE)
     if to_match:
         return {'email': to_match.group(1).strip(), 'name': None}
-    
+
     return None
 
 @emails_bp.route('/')
@@ -333,6 +366,11 @@ def _render_thread_inbox(folder, page, limit, folders_list):
                 last_sender = {'email': ps[0]['email'], 'name': ps[0].get('name')}
                 t['last_sender'] = last_sender
 
+    # An outgoing folder (Sent, Drafts) lists mail the account SENT, so
+    # the correspondent column must show the destination -- the sender
+    # is the account itself on every row.
+    show_recipients = folder in OUTGOING_FOLDERS
+
     return render_template(
         'inbox.html',
         threads=visible_threads,
@@ -344,6 +382,7 @@ def _render_thread_inbox(folder, page, limit, folders_list):
         limit=limit,
         unread_count=unread_count,
         view='threads',
+        show_recipients=show_recipients,
     )
 
 
@@ -381,6 +420,7 @@ def _render_email_row_inbox(folder, page, limit, folders_list):
         limit=limit,
         unread_count=unread_count,
         view='emails',
+        show_recipients=folder in OUTGOING_FOLDERS,
     )
 
 @emails_bp.route('/emails/<int:email_id>')
@@ -1440,7 +1480,8 @@ def search():
                              limit=limit,
                              search_query=query,
                              is_search=True,
-                             view='emails')
+                             view='emails',
+                             show_recipients=False)
     except AuthenticationError:
         session.clear()
         flash('Session expired. Please log in again.', 'warning')
